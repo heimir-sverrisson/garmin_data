@@ -15,6 +15,7 @@ import csv
 import os
 import numpy as np
 import glob
+import argparse
 
 def parse_tcx(file_path):
     namespaces = {
@@ -28,6 +29,7 @@ def parse_tcx(file_path):
     times = []
     heart_rates = []
     paces = []
+    distances = []
     
     run_date = None
     start_dt = None
@@ -37,11 +39,13 @@ def parse_tcx(file_path):
         time_elem = trackpoint.find('default:Time', namespaces)
         hr_elem = trackpoint.find('default:HeartRateBpm/default:Value', namespaces)
         speed_elem = trackpoint.find('.//ns3:Speed', namespaces)
+        dist_elem = trackpoint.find('default:DistanceMeters', namespaces)
         
-        if time_elem is not None and hr_elem is not None and speed_elem is not None:
+        if time_elem is not None and hr_elem is not None and speed_elem is not None and dist_elem is not None:
             time_str = time_elem.text
             hr = int(hr_elem.text)
             speed_ms = float(speed_elem.text)
+            dist_meters = float(dist_elem.text)
             
             # Parse time string e.g., "2026-06-27T12:15:56.000Z"
             dt = datetime.fromisoformat(time_str.replace('Z', '+00:00'))
@@ -61,8 +65,9 @@ def parse_tcx(file_path):
                     times.append(minutes_since_start)
                     heart_rates.append(hr)
                     paces.append(pace)
+                    distances.append(dist_meters)
                     
-    return run_date, times, heart_rates, paces
+    return run_date, times, heart_rates, paces, distances
 
 def get_activities_summary(files_dir='files'):
     activities = []
@@ -96,6 +101,10 @@ def get_activities_summary(files_dir='files'):
     return activities[:10]
 
 def main():
+    parser = argparse.ArgumentParser(description="Plot Garmin Run Data")
+    parser.add_argument('-d', '--distance', action='store_true', help="Write the accumulative distance run from the start, one value every minute")
+    args = parser.parse_args()
+
     activities = get_activities_summary('files')
     if not activities:
         print("No activity files found in 'files' directory.")
@@ -117,11 +126,23 @@ def main():
         
     file_path = activities[idx]['file']
     print(f"Processing {file_path}...")
-    run_date, times, heart_rates, paces = parse_tcx(file_path)
+    run_date, times, heart_rates, paces, distances = parse_tcx(file_path)
     
     if not run_date:
         print("No valid data found in the file.")
         sys.exit(1)
+        
+    if args.distance:
+        csv_filename = f"{run_date}-run.csv"
+        with open(csv_filename, 'w', newline='') as csvfile:
+            csvwriter = csv.writer(csvfile)
+            csvwriter.writerow(['Minute', 'Distance (meters)'])
+            next_minute = 1
+            for t, d in zip(times, distances):
+                while t >= next_minute:
+                    csvwriter.writerow([next_minute, f"{d:.2f}"])
+                    next_minute += 1
+        print(f"Distance data saved to {csv_filename}")
         
     # Create the plot with 2 y-axes, sized for 8.5x11 landscape
     fig, ax1 = plt.subplots(figsize=(11, 8.5))
@@ -175,17 +196,17 @@ def main():
     color = 'black'
     ax2.set_ylabel('Pace (min/km)', color=color)
     
-    # Calculate 5-point moving average for pace
-    if len(paces) >= 5:
-        smoothed_paces = np.convolve(paces, np.ones(5)/5, mode='valid')
-        # Center the time axis for the moving average (length decreases by 4)
-        pace_times = times[2:-2]
+    # Calculate 11-point moving average for pace
+    if len(paces) >= 11:
+        smoothed_paces = np.convolve(paces, np.ones(11)/11, mode='valid')
+        # Center the time axis for the moving average (length decreases by 10)
+        pace_times = times[5:-5]
     else:
         smoothed_paces = paces
         pace_times = times
         
     # Using alpha to make it a bit transparent so it doesn't clash too heavily
-    ax2.plot(pace_times, smoothed_paces, color=color, linestyle='--', alpha=0.7, linewidth=1.5, label='Pace (5-pt avg)')
+    ax2.plot(pace_times, smoothed_paces, color=color, linestyle='--', alpha=0.7, linewidth=1.5, label='Pace (11-pt avg)')
     ax2.tick_params(axis='y', labelcolor=color)
     
     # Invert Pace axis so faster pace (lower number) is higher up on the graph
