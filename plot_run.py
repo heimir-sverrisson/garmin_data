@@ -103,6 +103,7 @@ def get_activities_summary(files_dir='files'):
 def main():
     parser = argparse.ArgumentParser(description="Plot Garmin Run Data")
     parser.add_argument('-d', '--distance', action='store_true', help="Write the accumulative distance run from the start, one value every minute")
+    parser.add_argument('-p', '--pace', action='store_true', help="Add pace to the graph")
     args = parser.parse_args()
 
     activities = get_activities_summary('files')
@@ -115,6 +116,8 @@ def main():
         print(f"{i+1}. Sport: {act['sport']}, Time: {act['start_time']}")
         
     choice = input("Enter the number of the activity to process: ")
+    if not choice.strip():
+        sys.exit(0)
     try:
         idx = int(choice) - 1
         if idx < 0 or idx >= len(activities):
@@ -191,28 +194,31 @@ def main():
             bottom, _ = ax1.get_ylim()
             ax1.set_ylim(bottom=bottom, top=upper_bound)
     
-    # Plot Pace on secondary y-axis
-    ax2 = ax1.twinx()
-    color = 'black'
-    ax2.set_ylabel('Pace (min/km)', color=color)
-    
-    # Calculate 11-point moving average for pace
-    if len(paces) >= 11:
-        smoothed_paces = np.convolve(paces, np.ones(11)/11, mode='valid')
-        # Center the time axis for the moving average (length decreases by 10)
-        pace_times = times[5:-5]
-    else:
-        smoothed_paces = paces
-        pace_times = times
+    if args.pace:
+        # Plot Pace on secondary y-axis
+        ax2 = ax1.twinx()
+        color = 'black'
+        ax2.set_ylabel('Pace (min/km)', color=color)
         
-    # Using alpha to make it a bit transparent so it doesn't clash too heavily
-    ax2.plot(pace_times, smoothed_paces, color=color, linestyle='--', alpha=0.7, linewidth=1.5, label='Pace (11-pt avg)')
-    ax2.tick_params(axis='y', labelcolor=color)
-    
-    # Invert Pace axis so faster pace (lower number) is higher up on the graph
-    ax2.invert_yaxis()
-    
-    plt.title(f'Run on {run_date} - Heart Rate and Pace')
+        # Calculate 11-point moving average for pace
+        if len(paces) >= 11:
+            smoothed_paces = np.convolve(paces, np.ones(11)/11, mode='valid')
+            # Center the time axis for the moving average (length decreases by 10)
+            pace_times = times[5:-5]
+        else:
+            smoothed_paces = paces
+            pace_times = times
+            
+        # Using alpha to make it a bit transparent so it doesn't clash too heavily
+        ax2.plot(pace_times, smoothed_paces, color=color, linestyle='--', alpha=0.7, linewidth=1.5, label='Pace (11-pt avg)')
+        ax2.tick_params(axis='y', labelcolor=color)
+        
+        # Invert Pace axis so faster pace (lower number) is higher up on the graph
+        ax2.invert_yaxis()
+        
+        plt.title(f'Run on {run_date} - Heart Rate and Pace')
+    else:
+        plt.title(f'Run on {run_date} - Heart Rate')
     fig.tight_layout()
     
     # Save the plot
